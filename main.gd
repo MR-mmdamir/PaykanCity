@@ -189,10 +189,10 @@ func _toggle_camera()->void:
 func _physics_process(delta:float)->void:
 	var steer_input=float(touch_right)-float(touch_left)
 	steering=move_toward(steering,steer_input,delta*3.0)
-	if throttle:
-		speed=move_toward(speed, -(REVERSE_SPEED if reverse else MAX_SPEED),ACCEL*delta)
-	elif braking:
+	if braking:
 		speed=move_toward(speed,0.0,BRAKE*delta)
+	elif throttle:
+		speed=move_toward(speed, -(REVERSE_SPEED if reverse else MAX_SPEED),ACCEL*delta)
 	else:
 		speed=move_toward(speed,0.0,3.2*delta)
 	if reverse and speed>0: speed=move_toward(speed,0.0,BRAKE*delta)
