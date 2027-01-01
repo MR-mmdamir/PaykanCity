@@ -62,12 +62,12 @@ func _build_world() -> void:
 	add_child(sun)
 
 	# Collision-enabled ground and long city avenue.
-	_box(Vector3(0, -0.5, 0), Vector3(240, 1, 260), Color(0.25, 0.39, 0.23), true)
-	_box(Vector3(0, 0.02, 0), Vector3(18, 0.12, 250), Color(0.14, 0.15, 0.16), true)
+	_box(Vector3(0, -0.5, 0), Vector3(240, 1, 20000), Color(0.25, 0.39, 0.23), true)
+	_box(Vector3(0, 0.02, 0), Vector3(18, 0.12, 20000), Color(0.14, 0.15, 0.16), true)
 	for z in range(-120, 126, 10):
 		_box(Vector3(0, 0.095, z), Vector3(0.16, 0.025, 4.2), Color(0.9, 0.83, 0.63), false)
 	for side in [-1, 1]:
-		_box(Vector3(side * 10, 0.04, 0), Vector3(2, 0.18, 250), Color(0.48, 0.46, 0.4), true)
+		_box(Vector3(side * 10, 0.04, 0), Vector3(2, 0.18, 20000), Color(0.48, 0.46, 0.4), true)
 		for i in range(22):
 			var z := -112.0 + float(i) * 10.5
 			var h := 5.5 + float((i * 7 + int(side * 13)) % 8)
@@ -432,6 +432,13 @@ func _physics_process(delta: float) -> void:
 	car.velocity.y = -1.0
 	car.move_and_slide()
 	distance += abs(speed) * delta
+	# Remove missed coins after they pass behind the player, keeping the endless route populated.
+	for coin in coin_nodes.duplicate():
+		if not is_instance_valid(coin):
+			coin_nodes.erase(coin)
+		elif coin.global_position.z > car.global_position.z + 15.0:
+			coin_nodes.erase(coin)
+			coin.queue_free()
 	coin_respawn_timer -= delta
 	if coin_nodes.size() < 12 and coin_respawn_timer <= 0.0:
 		_spawn_coin(car.position.z - rng.randf_range(90.0, 135.0))
