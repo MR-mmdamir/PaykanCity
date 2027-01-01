@@ -47,11 +47,11 @@ func _build_world() -> void:
 			var z := -95.0 + i*11.0
 			var h := 5.0 + float((i*7+int(side*13))%8)
 			var w := 5.0 + float(i%3)*1.4
-			var col := [Color(0.69,0.62,0.51),Color(0.58,0.62,0.62),Color(0.75,0.7,0.59)][i%3]
+			var col: Color = [Color(0.69,0.62,0.51),Color(0.58,0.62,0.62),Color(0.75,0.7,0.59)][i%3]
 			_box(Vector3(side*(19.0+w*0.5),h*0.5,z),Vector3(w,h,7.0),col)
 			for row in range(1,int(h/2.2)):
 				for x in range(2):
-					var wx := side*(19.0 + (x+0.7)*w/2.4)
+					var wx: float = side*(19.0 + (x+0.7)*w/2.4)
 					_box(Vector3(wx,row*2.2,z+3.56),Vector3(0.65,0.9,0.05),Color(0.28,0.48,0.58))
 	for i in range(28):
 		var z := -100.0 + i*7.5
