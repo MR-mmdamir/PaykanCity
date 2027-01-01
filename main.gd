@@ -43,6 +43,9 @@ var nitro_charge := 100.0
 var nitro_time := 0.0
 var traffic_spawn_timer := 0.0
 var weather_enabled := true
+var engine_audio: AudioStreamPlayer
+var engine_playback: AudioStreamGeneratorPlayback
+var audio_phase := 0.0
 
 func _ready() -> void:
 	rng.randomize()
@@ -50,7 +53,32 @@ func _ready() -> void:
 	_build_world()
 	_build_car()
 	_build_ui()
+	_build_audio()
 	_show_menu()
+
+func _build_audio() -> void:
+	var generator := AudioStreamGenerator.new()
+	generator.mix_rate = 22050.0
+	generator.buffer_length = 0.18
+	engine_audio = AudioStreamPlayer.new()
+	engine_audio.stream = generator
+	engine_audio.volume_db = -24.0
+	add_child(engine_audio)
+	engine_audio.play()
+	engine_playback = engine_audio.get_stream_playback() as AudioStreamGeneratorPlayback
+
+func _process(_delta: float) -> void:
+	if engine_playback == null or not is_instance_valid(engine_audio):
+		return
+	var frames := engine_playback.get_frames_available()
+	for i in range(frames):
+		var frequency := 58.0 + absf(speed) * 2.4 + (24.0 if nitro_active else 0.0)
+		audio_phase = fmod(audio_phase + TAU * frequency / 22050.0, TAU)
+		var amplitude := 0.018 + minf(absf(speed) / 55.0, 1.0) * 0.045
+		if not game_started:
+			amplitude *= 0.28
+		var sample := sin(audio_phase) * amplitude
+		engine_playback.push_frame(Vector2(sample, sample))
 
 func _build_world() -> void:
 	var world_env := WorldEnvironment.new()
