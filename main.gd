@@ -22,6 +22,7 @@ var distance := 0.0
 var collected := 0
 var engine_level := 0
 var paint_level := 0
+var handling_level := 0
 var game_started := false
 var paused := false
 var ui: CanvasLayer
@@ -81,6 +82,11 @@ func _build_world() -> void:
 			var w := 5.0 + float(i % 3) * 1.4
 			var col: Color = [Color(0.69, 0.62, 0.51), Color(0.58, 0.62, 0.62), Color(0.75, 0.7, 0.59)][i % 3]
 			_box(Vector3(side * (19.0 + w * 0.5), h * 0.5, z), Vector3(w, h, 7.0), col, true)
+			# Ground-floor shopfronts, awnings and signboards give each block a lived-in street face.
+			var shop_x := side * (19.0 + w * 0.5)
+			_box(Vector3(shop_x, 1.05, z - 3.57), Vector3(w * 0.82, 1.85, 0.12), Color(0.27, 0.24, 0.2), false)
+			_box(Vector3(shop_x, 2.08, z - 3.66), Vector3(w * 0.94, 0.22, 0.35), [Color(0.63, 0.16, 0.08), Color(0.12, 0.28, 0.4), Color(0.35, 0.32, 0.18)][i % 3], false)
+			_box(Vector3(shop_x, 1.15, z - 3.75), Vector3(w * 0.48, 1.1, 0.06), Color(0.12, 0.23, 0.27), false)
 			for row in range(1, int(h / 2.2)):
 				for x in range(2):
 					var wx: float = side * (19.0 + (float(x) + 0.7) * w / 2.4)
@@ -504,6 +510,11 @@ func _show_garage() -> void:
 	paint.custom_minimum_size.y = 58
 	paint.pressed.connect(_buy_paint)
 	box.add_child(paint)
+	var handling := Button.new()
+	handling.text = "ارتقای فرمان — سطح %d — هزینه %d" % [handling_level, 120 + handling_level * 160]
+	handling.custom_minimum_size.y = 58
+	handling.pressed.connect(_buy_handling)
+	box.add_child(handling)
 	var back := Button.new()
 	back.text = "بازگشت"
 	back.custom_minimum_size.y = 54
@@ -531,6 +542,16 @@ func _buy_paint() -> void:
 		_show_garage()
 	else:
 		status_label.text = "سکه کافی نیست یا رنگ کامل شده است."
+
+func _buy_handling() -> void:
+	var cost := 120 + handling_level * 160
+	if money >= cost and handling_level < 4:
+		money -= cost
+		handling_level += 1
+		_save_game()
+		_show_garage()
+	else:
+		status_label.text = "سکه کافی نیست یا فرمان به حداکثر رسیده است."
 
 func _apply_upgrades() -> void:
 	if car == null:
@@ -587,7 +608,7 @@ func _physics_process(delta: float) -> void:
 	if not game_started or paused:
 		return
 	var steer_input := float(touch_right) - float(touch_left)
-	steering = move_toward(steering, steer_input, delta * 3.0)
+	steering = move_toward(steering, steer_input, delta * (3.0 + float(handling_level) * 0.7))
 	if braking:
 		speed = move_toward(speed, 0.0, BRAKE * delta)
 	elif throttle:
@@ -632,6 +653,7 @@ func _save_game() -> void:
 	cfg.set_value("player", "money", money)
 	cfg.set_value("player", "engine_level", engine_level)
 	cfg.set_value("player", "paint_level", paint_level)
+	cfg.set_value("player", "handling_level", handling_level)
 	cfg.set_value("player", "collected", collected)
 	cfg.save(SAVE_PATH)
 
@@ -641,4 +663,5 @@ func _load_game() -> void:
 		money = int(cfg.get_value("player", "money", 0))
 		engine_level = int(cfg.get_value("player", "engine_level", 0))
 		paint_level = int(cfg.get_value("player", "paint_level", 0))
+		handling_level = int(cfg.get_value("player", "handling_level", 0))
 		collected = int(cfg.get_value("player", "collected", 0))
