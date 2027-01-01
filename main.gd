@@ -34,6 +34,7 @@ var garage_panel: PanelContainer
 var coin_nodes: Array[Area3D] = []
 var traffic: Array[Node3D] = []
 var rng := RandomNumberGenerator.new()
+var coin_respawn_timer := 0.0
 
 func _ready() -> void:
 	rng.randomize()
@@ -152,6 +153,30 @@ func _build_car() -> void:
 	camera.current = true
 	car.add_child(camera)
 	_apply_upgrades()
+
+func _spawn_coin(z_position: float) -> void:
+	var coin := Area3D.new()
+	coin.position = Vector3(-4.5 if rng.randi_range(0, 1) == 0 else 4.5, 1.0, z_position)
+	var mesh := MeshInstance3D.new()
+	var cylinder := CylinderMesh.new()
+	cylinder.top_radius = 0.48
+	cylinder.bottom_radius = 0.48
+	cylinder.height = 0.12
+	mesh.mesh = cylinder
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.72, 0.08)
+	mat.metallic = 0.75
+	mat.roughness = 0.22
+	mesh.material_override = mat
+	coin.add_child(mesh)
+	var collision := CollisionShape3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = 1.0
+	collision.shape = sphere
+	coin.add_child(collision)
+	coin.body_entered.connect(_on_coin_body.bind(coin))
+	add_child(coin)
+	coin_nodes.append(coin)
 
 func _make_mesh_box(size: Vector3, color: Color) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
@@ -347,9 +372,6 @@ func _buy_paint() -> void:
 func _apply_upgrades() -> void:
 	if car == null:
 		return
-	for child in car.get_children():
-		if child is MeshInstance3D and child.mesh is BoxMesh and (child as MeshInstance3D).mesh.resource_name == "PaykanBody":
-			pass
 	# Engine levels increase top speed; paint levels alter the main body.
 	for child in car.get_children():
 		if child is MeshInstance3D:
@@ -390,7 +412,7 @@ func _on_coin_body(body: Node3D, coin: Area3D) -> void:
 
 func _refresh_hud() -> void:
 	if money_label:
-		money_label.text = "سکه: %d   |   جمع‌آوری: %d/24" % [money, collected]
+		money_label.text = "سکه: %d   |   سکه‌های گرفته‌شده: %d" % [money, collected]
 
 func _physics_process(delta: float) -> void:
 	if not game_started or paused:
@@ -410,6 +432,10 @@ func _physics_process(delta: float) -> void:
 	car.velocity.y = -1.0
 	car.move_and_slide()
 	distance += abs(speed) * delta
+	coin_respawn_timer -= delta
+	if coin_nodes.size() < 12 and coin_respawn_timer <= 0.0:
+		_spawn_coin(car.position.z - rng.randf_range(90.0, 135.0))
+		coin_respawn_timer = 2.5
 	speed_label.text = "%d km/h" % int(abs(speed) * 3.6)
 	if car.position.y < -5.0:
 		car.position = Vector3(0, 1, 12)
