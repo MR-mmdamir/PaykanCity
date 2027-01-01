@@ -183,6 +183,7 @@ func _box(pos: Vector3, size: Vector3, color: Color, solid: bool) -> void:
 
 func _build_ui() -> void:
 	ui = CanvasLayer.new()
+	ui.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(ui)
 	hud_panel = PanelContainer.new()
 	hud_panel.position = Vector2(18, 16)
