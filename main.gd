@@ -35,6 +35,7 @@ var coin_nodes: Array[Area3D] = []
 var traffic: Array[Node3D] = []
 var rng := RandomNumberGenerator.new()
 var coin_respawn_timer := 0.0
+var driving_controls: Array[Control] = []
 
 func _ready() -> void:
 	rng.randomize()
@@ -254,6 +255,8 @@ func _make_button(caption: String, pos: Vector2, size: Vector2) -> Button:
 	b.size = size
 	b.add_theme_font_size_override("font_size", 21)
 	ui.add_child(b)
+	driving_controls.append(b)
+	b.hide()
 	return b
 
 func _add_hold_button(caption: String, pos: Vector2, size: Vector2, kind: String) -> void:
@@ -271,6 +274,8 @@ func _set_control(kind: String, value: bool) -> void:
 
 func _show_menu() -> void:
 	game_started = false
+	for control in driving_controls:
+		control.hide()
 	hud_panel.hide()
 	garage_panel.hide()
 	menu_panel.show()
@@ -306,6 +311,8 @@ func _show_menu() -> void:
 
 func _start_game() -> void:
 	game_started = true
+	for control in driving_controls:
+		control.show()
 	paused = false
 	menu_panel.hide()
 	garage_panel.hide()
