@@ -36,6 +36,12 @@ var traffic: Array[Node3D] = []
 var rng := RandomNumberGenerator.new()
 var coin_respawn_timer := 0.0
 var driving_controls: Array[Control] = []
+var rain_emitter: GPUParticles3D
+var nitro_active := false
+var nitro_charge := 100.0
+var nitro_time := 0.0
+var traffic_spawn_timer := 0.0
+var weather_enabled := true
 
 func _ready() -> void:
 	rng.randomize()
@@ -114,39 +120,88 @@ func _build_world() -> void:
 func _build_car() -> void:
 	car = CharacterBody3D.new()
 	car.position = Vector3(0, 1.0, 12)
+	car.floor_snap_length = 0.35
+	car.floor_max_angle = deg_to_rad(50.0)
 	add_child(car)
-	var body := _make_mesh_box(Vector3(2.05, 0.65, 4.25), Color(0.06, 0.22, 0.62))
-	body.position = Vector3(0, 0.35, 0)
-	car.add_child(body)
-	var hood := _make_mesh_box(Vector3(1.96, 0.12, 1.0), Color(0.08, 0.29, 0.72))
-	hood.position = Vector3(0, 0.72, -1.45)
-	car.add_child(hood)
-	var cabin := _make_mesh_box(Vector3(1.72, 0.75, 2.05), Color(0.1, 0.31, 0.54))
-	cabin.position = Vector3(0, 1.02, 0.12)
-	car.add_child(cabin)
-	var windshield := _make_mesh_box(Vector3(1.5, 0.48, 0.035), Color(0.12, 0.22, 0.28))
-	windshield.position = Vector3(0, 1.08, -0.91)
-	car.add_child(windshield)
-	var rear_window := _make_mesh_box(Vector3(1.5, 0.45, 0.035), Color(0.12, 0.22, 0.28))
-	rear_window.position = Vector3(0, 1.08, 1.14)
-	car.add_child(rear_window)
-	for x in [-0.95, 0.95]:
-		for z in [-1.35, 1.35]:
-			var wheel := _make_mesh_box(Vector3(0.28, 0.72, 0.72), Color(0.025, 0.025, 0.03))
-			wheel.position = Vector3(x, 0.0, z)
+
+	# Rounded, layered Peykan-style bodywork.
+	var body_mat := _paint_material(Color(0.035, 0.19, 0.55))
+	var trim_mat := _paint_material(Color(0.72, 0.75, 0.77), 0.72, 0.24)
+	var glass_mat := _paint_material(Color(0.055, 0.14, 0.19), 0.18, 0.12)
+	var rubber_mat := _paint_material(Color(0.018, 0.02, 0.023))
+	var chrome_mat := _paint_material(Color(0.62, 0.66, 0.68), 0.82, 0.2)
+	var lamp_mat := _paint_material(Color(1.0, 0.82, 0.48), 0.12, 0.18)
+	lamp_mat.emission_enabled = true
+	lamp_mat.emission = Color(1.0, 0.68, 0.28) * 0.65
+
+	_add_car_box(Vector3(2.0, 0.48, 4.25), Vector3(0, 0.48, 0.0), body_mat)
+	_add_car_box(Vector3(1.92, 0.16, 1.18), Vector3(0, 0.76, -1.45), body_mat)
+	_add_car_box(Vector3(1.9, 0.12, 0.92), Vector3(0, 0.73, 1.57), body_mat)
+	_add_car_box(Vector3(1.78, 0.12, 2.0), Vector3(0, 0.88, 0.05), body_mat)
+	# Cabin roof, pillars, and glass panels.
+	_add_car_box(Vector3(1.62, 0.12, 1.88), Vector3(0, 1.72, 0.05), body_mat)
+	for x in [-0.78, 0.78]:
+		for z in [-0.78, 0.83]:
+			_add_car_box(Vector3(0.10, 0.82, 0.12), Vector3(x, 1.31, z), body_mat)
+	_add_car_box(Vector3(1.48, 0.62, 0.045), Vector3(0, 1.34, -0.91), glass_mat)
+	_add_car_box(Vector3(1.46, 0.58, 0.045), Vector3(0, 1.32, 1.02), glass_mat)
+	for side in [-1.0, 1.0]:
+		_add_car_box(Vector3(0.04, 0.52, 0.68), Vector3(side * 0.82, 1.35, -0.38), glass_mat)
+		_add_car_box(Vector3(0.04, 0.52, 0.68), Vector3(side * 0.82, 1.35, 0.43), glass_mat)
+		_add_car_box(Vector3(0.055, 0.82, 0.055), Vector3(side * 0.91, 1.25, 0.03), trim_mat)
+		# Door handles and mirrors.
+		_add_car_box(Vector3(0.045, 0.07, 0.18), Vector3(side * 1.01, 0.88, 0.18), chrome_mat)
+		_add_car_box(Vector3(0.18, 0.12, 0.16), Vector3(side * 0.98, 1.55, -0.72), trim_mat)
+	# Four rubber tyres with visible hubs.
+	for x in [-0.99, 0.99]:
+		for z in [-1.38, 1.38]:
+			var wheel := MeshInstance3D.new()
+			var tire := CylinderMesh.new()
+			tire.top_radius = 0.39
+			tire.bottom_radius = 0.39
+			tire.height = 0.24
+			tire.radial_segments = 24
+			wheel.mesh = tire
+			wheel.material_override = rubber_mat
+			wheel.rotation_degrees.z = 90
+			wheel.position = Vector3(x, 0.30, z)
 			car.add_child(wheel)
-	var bumper := _make_mesh_box(Vector3(2.1, 0.16, 0.18), Color(0.7, 0.72, 0.73))
-	bumper.position = Vector3(0, 0.1, -2.15)
-	car.add_child(bumper)
+			var hub := MeshInstance3D.new()
+			var hub_mesh := CylinderMesh.new()
+			hub_mesh.top_radius = 0.19
+			hub_mesh.bottom_radius = 0.19
+			hub_mesh.height = 0.255
+			hub.mesh = hub_mesh
+			hub.material_override = chrome_mat
+			hub.rotation_degrees.z = 90
+			hub.position = Vector3(x * 1.01, 0.30, z)
+			car.add_child(hub)
+	# Chrome bumpers, grille, lights, tail lamps.
+	_add_car_box(Vector3(2.12, 0.16, 0.13), Vector3(0, 0.28, -2.17), chrome_mat)
+	_add_car_box(Vector3(2.12, 0.16, 0.13), Vector3(0, 0.28, 2.17), chrome_mat)
+	_add_car_box(Vector3(0.82, 0.30, 0.055), Vector3(0, 0.52, -2.16), trim_mat)
+	for i in range(5):
+		_add_car_box(Vector3(0.035, 0.24, 0.025), Vector3(-0.32 + float(i) * 0.16, 0.52, -2.195), rubber_mat)
 	for x in [-0.72, 0.72]:
-		var lamp := _make_mesh_box(Vector3(0.42, 0.22, 0.08), Color(1.0, 0.88, 0.58))
-		lamp.position = Vector3(x, 0.45, -2.16)
-		car.add_child(lamp)
+		_add_car_box(Vector3(0.40, 0.25, 0.09), Vector3(x, 0.62, -2.17), lamp_mat)
+		_add_car_box(Vector3(0.34, 0.25, 0.08), Vector3(x, 0.62, 2.17), _paint_material(Color(0.72, 0.06, 0.035), 0.0, 0.2))
+	# Simple but visible dashboard and steering wheel in the cabin.
+	_add_car_box(Vector3(1.48, 0.12, 0.28), Vector3(0, 1.04, -0.58), rubber_mat)
+	var steering_wheel := MeshInstance3D.new()
+	var steering_mesh := TorusMesh.new()
+	steering_mesh.inner_radius = 0.22
+	steering_mesh.outer_radius = 0.255
+	steering_wheel.mesh = steering_mesh
+	steering_wheel.material_override = rubber_mat
+	steering_wheel.position = Vector3(-0.42, 1.28, -0.42)
+	steering_wheel.rotation_degrees.x = 65
+	car.add_child(steering_wheel)
+
 	var collision := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
-	shape.size = Vector3(2.1, 1.5, 4.3)
+	shape.size = Vector3(2.05, 1.35, 4.35)
 	collision.shape = shape
-	collision.position.y = 0.35
+	collision.position.y = 0.48
 	car.add_child(collision)
 	camera = Camera3D.new()
 	camera.position = Vector3(0, 5.1, 9.5)
@@ -154,6 +209,102 @@ func _build_car() -> void:
 	camera.current = true
 	car.add_child(camera)
 	_apply_upgrades()
+	_build_weather()
+
+func _paint_material(color: Color, metal: float = 0.28, rough: float = 0.34) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.metallic = metal
+	mat.roughness = rough
+	return mat
+
+func _add_car_box(size: Vector3, local_pos: Vector3, material: Material) -> void:
+	var part := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	part.mesh = mesh
+	part.material_override = material
+	part.position = local_pos
+	car.add_child(part)
+
+func _build_weather() -> void:
+	rain_emitter = GPUParticles3D.new()
+	rain_emitter.name = "EnvironmentRain"
+	rain_emitter.amount = 1100
+	rain_emitter.lifetime = 1.4
+	rain_emitter.explosiveness = 0.0
+	rain_emitter.position = Vector3(0, 8, 0)
+	rain_emitter.emitting = weather_enabled
+	var process := ParticleProcessMaterial.new()
+	process.direction = Vector3(0.12, -1.0, 0.0)
+	process.initial_velocity_min = 17.0
+	process.initial_velocity_max = 23.0
+	process.gravity = Vector3(0, -3.0, 0)
+	process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	process.emission_box_extents = Vector3(17, 7, 24)
+	rain_emitter.process_material = process
+	var drop := QuadMesh.new()
+	drop.size = Vector2(0.018, 0.42)
+	var drop_mat := StandardMaterial3D.new()
+	drop_mat.albedo_color = Color(0.62, 0.76, 0.9, 0.62)
+	drop_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	drop.material = drop_mat
+	rain_emitter.draw_pass_1 = drop
+	car.add_child(rain_emitter)
+
+func _spawn_traffic(z_position: float) -> void:
+	var vehicle := Node3D.new()
+	vehicle.name = "TrafficVehicle"
+	vehicle.position = Vector3(float([-1, 1][rng.randi_range(0, 1)]) * 4.5, 0.0, z_position)
+	var paint := _paint_material([Color(0.68, 0.12, 0.07), Color(0.82, 0.78, 0.62), Color(0.16, 0.18, 0.2), Color(0.12, 0.34, 0.22)][rng.randi_range(0, 3)])
+	var glass := _paint_material(Color(0.055, 0.12, 0.16), 0.1, 0.15)
+	var tire := _paint_material(Color(0.02, 0.02, 0.02))
+	var base := MeshInstance3D.new()
+	var base_mesh := BoxMesh.new()
+	base_mesh.size = Vector3(1.8, 0.58, 3.8)
+	base.mesh = base_mesh
+	base.material_override = paint
+	base.position.y = 0.62
+	vehicle.add_child(base)
+	var cabin := MeshInstance3D.new()
+	var cabin_mesh := BoxMesh.new()
+	cabin_mesh.size = Vector3(1.55, 0.58, 1.85)
+	cabin.mesh = cabin_mesh
+	cabin.material_override = glass
+	cabin.position = Vector3(0, 1.15, 0.1)
+	vehicle.add_child(cabin)
+	for x in [-0.88, 0.88]:
+		for z in [-1.15, 1.15]:
+			var wheel := MeshInstance3D.new()
+			var wheel_mesh := CylinderMesh.new()
+			wheel_mesh.top_radius = 0.31
+			wheel_mesh.bottom_radius = 0.31
+			wheel_mesh.height = 0.18
+			wheel.mesh = wheel_mesh
+			wheel.material_override = tire
+			wheel.rotation_degrees.z = 90
+			wheel.position = Vector3(x, 0.32, z)
+			vehicle.add_child(wheel)
+	add_child(vehicle)
+	traffic.append(vehicle)
+
+func _update_traffic(delta: float) -> void:
+	traffic_spawn_timer -= delta
+	if traffic_spawn_timer <= 0.0 and traffic.size() < 9:
+		_spawn_traffic(car.position.z - rng.randf_range(95.0, 155.0))
+		traffic_spawn_timer = rng.randf_range(2.2, 4.0)
+	for vehicle in traffic.duplicate():
+		if not is_instance_valid(vehicle):
+			traffic.erase(vehicle)
+			continue
+		vehicle.position.z += delta * (9.0 + abs(speed) * 0.12)
+		var separation := vehicle.global_position.distance_to(car.global_position)
+		if separation < 3.0:
+			speed = move_toward(speed, 0.0, 36.0 * delta)
+			status_label.text = "مراقب ترافیک باش!"
+		if vehicle.position.z > car.position.z + 28.0:
+			traffic.erase(vehicle)
+			vehicle.queue_free()
 
 func _spawn_coin(z_position: float) -> void:
 	var coin := Area3D.new()
@@ -236,6 +387,11 @@ func _build_ui() -> void:
 	gear.pressed.connect(_toggle_gear)
 	var cam := _make_button("تغییر دوربین", Vector2(1070, 460), Vector2(170, 66))
 	cam.pressed.connect(_toggle_camera)
+	var nitro_btn := _make_button("نیترو", Vector2(700, 570), Vector2(150, 94))
+	nitro_btn.button_down.connect(func(): nitro_active = true)
+	nitro_btn.button_up.connect(func(): nitro_active = false)
+	var weather_btn := _make_button("باران روشن/خاموش", Vector2(700, 460), Vector2(170, 66))
+	weather_btn.pressed.connect(_toggle_weather)
 	var pause_btn := _make_button("مکث", Vector2(1080, 18), Vector2(150, 58))
 	pause_btn.pressed.connect(_toggle_pause)
 	menu_panel = PanelContainer.new()
@@ -391,6 +547,12 @@ func _apply_upgrades() -> void:
 				mat.roughness = 0.28
 				mesh_instance.material_override = mat
 
+func _toggle_weather() -> void:
+	weather_enabled = not weather_enabled
+	if is_instance_valid(rain_emitter):
+		rain_emitter.emitting = weather_enabled
+	status_label.text = "باران فعال شد" if weather_enabled else "باران خاموش شد"
+
 func _toggle_gear() -> void:
 	reverse = not reverse
 	speed = 0.0
@@ -430,15 +592,25 @@ func _physics_process(delta: float) -> void:
 		speed = move_toward(speed, 0.0, BRAKE * delta)
 	elif throttle:
 		var limit := REVERSE_SPEED if reverse else MAX_SPEED + float(engine_level) * 4.0
-		speed = move_toward(speed, -limit if reverse else limit, (ACCEL + float(engine_level) * 1.5) * delta)
+		if nitro_active and not reverse and nitro_charge > 0.0:
+			limit += 22.0
+			nitro_charge = maxf(0.0, nitro_charge - 34.0 * delta)
+		else:
+			nitro_charge = minf(100.0, nitro_charge + 8.0 * delta)
+		speed = move_toward(speed, -limit if reverse else limit, (ACCEL + float(engine_level) * 1.5 + (20.0 if nitro_active and not reverse else 0.0)) * delta)
 	else:
 		speed = move_toward(speed, 0.0, 3.2 * delta)
+		if not throttle:
+			nitro_charge = minf(100.0, nitro_charge + 8.0 * delta)
+	if is_instance_valid(rain_emitter):
+		rain_emitter.position = Vector3(0, 8, 0)
 	car.rotate_y(-steering * delta * clampf(abs(speed) / 12.0, 0.0, 1.0))
 	var forward := -car.global_transform.basis.z
 	car.velocity = forward * speed
 	car.velocity.y = -1.0
 	car.move_and_slide()
 	distance += abs(speed) * delta
+	_update_traffic(delta)
 	# Remove missed coins after they pass behind the player, keeping the endless route populated.
 	for coin in coin_nodes.duplicate():
 		if not is_instance_valid(coin):
